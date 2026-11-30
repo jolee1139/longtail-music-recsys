@@ -183,6 +183,67 @@ Profiles for reference: mainstream users' listening is 3.6% tail, niche users' i
 - **For the app:** the slider can control calibrated λ, and beyond that shift each user's target mix toward the tail ("more adventurous than my usual taste").
 - Results: `reports/step4_lambda_sweep.csv`, `reports/step4_calibrated_sweep.csv`. Notebook: `notebooks/04_debias.ipynb`.
 
+
+
+## Step 5: Final evaluation: relevance vs discovery
+
+Notebook: `notebooks/05_evaluation.ipynb`
+
+Steps 2 to 4 measured accuracy, exposure and calibration. Step 5 puts all four recommenders side by side on the same 20,000 users. It also adds "beyond-accuracy" metrics that ask whether the extra discovery is  *useful* :
+
+| Metric                     | Question                                                            | Definition                                                                                  |
+| -------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Novelty                    | How obscure are the picks?                                          | Mean self-information, −log2(listeners / users), in bits. +1 bit ≈ half as many listeners |
+| Intra-list diversity (ILD) | Are the 10 picks different from each other?                         | Mean 1 − cosine similarity between the picks' ALS artist vectors                           |
+| Serendipity                | Relevant*and*non-obvious?                                         | Share of picks that are held-out listens and not in the user's popularity top-10            |
+| **Tail hits / 1k**   | Does the model find lesser-known artists people actually listen to? | Picks that are tail artists*and*held-out listens, per 1,000 recommendations               |
+
+### Final comparison
+
+|                          | Popularity  | ALS             | Global λ = 0.625 | Calibrated λ = 0.99 |
+| ------------------------ | ----------- | --------------- | ----------------- | -------------------- |
+| NDCG@10                  | 0.039       | **0.174** | 0.156             | 0.146                |
+| Recall@10                | 0.035       | **0.153** | 0.131             | 0.134                |
+| Head / mid / tail %      | 100 / 0 / 0 | 48 / 52 / 0     | 14 / 68 / 18      | 21 / 60 / 19         |
+| Miscalibration (KL)      | 3.40        | 1.00            | 0.90              | **0.01**       |
+| Artists reached          | 24          | 1,730           | **5,949**   | 3,235                |
+| Gini (exposure)          | 1.000       | 0.994           | 0.979             | 0.990                |
+| Novelty (bits)           | 2.90        | 4.99            | **7.02**    | 6.30                 |
+| ILD                      | 0.345       | 0.392           | 0.346             | **0.423**      |
+| Serendipity              | 0%          | **12.6%** | 11.6%             | 11.3%                |
+| **Tail hits / 1k** | 0           | 0               | 1.28              | **3.54**       |
+
+Compared with ALS, calibrated re-ranking gives up 16.5% NDCG. In exchange it reaches 87% more artists, raises novelty by 26% and diversity by 8%, and matches each user's head/mid/tail mix almost exactly. It is also the only model that finds a meaningful number of tail artists users really go on to play: 2.8 times as many as the global penalty, at almost the same tail share.
+
+### Who gets the discovery
+
+| User group (their own tail share) | Tail %: Global / Calibrated | Tail hits / 1k: Global / Calibrated | NDCG: ALS / Global / Calibrated |
+| --------------------------------- | --------------------------- | ----------------------------------- | ------------------------------- |
+| Mainstream (3.6%)                 | 25.6 /**8.0**         | 0.67 / 0.37                         | 0.244 / 0.197 /**0.211**  |
+| Diverse (16.1%)                   | 17.6 /**15.8**        | 1.28 /**2.50**                | 0.177 / 0.159 / 0.147           |
+| Niche (44.4%)                     | 11.2 /**42.0**        | 1.93 /**9.89**                | 0.097 / 0.104 / 0.076           |
+
+The global popularity penalty gets it backwards. Mainstream listeners receive 7 times more tail than they listen to, and niche listeners a quarter of what they want. Calibration fixes this. Niche listeners get 5 times more correct tail picks than under the global penalty, and mainstream listeners keep more accuracy. Calibrated lists are also the most diverse in every group.
+
+### Pareto view
+
+**Relevance vs discovery: NDCG against novelty and against correct tail picks, as λ varies**
+
+Each line sweeps one re-ranker's λ from 0 (plain ALS) upward. The two panels tell different stories:
+
+* **Novelty (left):** the global penalty pushes picks further into obscurity for the same NDCG. Small penalties (λ ≤ 0.45) even raise NDCG slightly (0.1767 vs 0.1744), so some popularity correction is a free lunch.
+* **Tail hits (right):** once you ask for more than about 0.7 correct tail picks per 1,000, calibrated re-ranking dominates. At 3.5, it keeps NDCG at 0.146, where the global penalty would be near 0.11. Obscurity alone is easy, and **relevant** obscurity is what calibration buys.
+
+Raw numbers: `reports/step5_final_comparison.csv`, `reports/step5_by_user_group.csv`, `reports/step5_pareto_sweep.csv`.
+
+### Limitations
+
+* **Serendipity vs the popularity list is a weak test here.** ALS already avoids the popularity top-10 for 93% of its picks, so serendipity mostly tracks the hit rate. Tail hits is the more informative discovery metric for this data.
+* **Re-ranking can't fix the underlying model.** Gini barely moves (0.994 → 0.990) and niche NDCG drops 22% under calibration because ALS scores tail artists weakly. A popularity-debiased model (e.g. IPS-weighted ALS) is the natural next step.
+* **Offline evaluation only.** Held-out listens reward picks that users already found on their own. They can't credit good recommendations that users never had a chance to hear, so true discovery value is likely understated.
+
+**Takeaway:** calibrated re-ranking is the best basis for the app's discovery slider. It trades a modest, predictable amount of accuracy for discovery that goes to the listeners who want it and actually lands.
+
 ## Repository structure
 
 ```
