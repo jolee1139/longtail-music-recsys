@@ -16,8 +16,8 @@ This project measures that popularity bias and tests ways to reduce it. It also 
 | 2    | Collaborative filtering baseline (ALS on implicit feedback)                      | Done    |
 | 3    | Show popularity bias in the baseline's recommendations                           | Done    |
 | 4    | Reduce bias with popularity-penalty re-ranking                                   | Done    |
-| 5    | Evaluate accuracy (NDCG@k, Recall@k) vs. discovery (novelty, long-tail coverage) | Next    |
-| 6    | App with a "discovery slider" to trade relevance for discovery                   | Planned |
+| 5    | Evaluate accuracy (NDCG@k, Recall@k) vs. discovery (novelty, long-tail coverage) | Done    |
+| 6    | App with a "discovery slider" to trade relevance for discovery                   | Done    |
 
 ## Data
 
@@ -183,8 +183,6 @@ Profiles for reference: mainstream users' listening is 3.6% tail, niche users' i
 - **For the app:** the slider can control calibrated λ, and beyond that shift each user's target mix toward the tail ("more adventurous than my usual taste").
 - Results: `reports/step4_lambda_sweep.csv`, `reports/step4_calibrated_sweep.csv`. Notebook: `notebooks/04_debias.ipynb`.
 
-
-
 ## Step 5: Final evaluation: relevance vs discovery
 
 Notebook: `notebooks/05_evaluation.ipynb`
@@ -244,21 +242,53 @@ Raw numbers: `reports/step5_final_comparison.csv`, `reports/step5_by_user_group.
 
 **Takeaway:** calibrated re-ranking is the best basis for the app's discovery slider. It trades a modest, predictable amount of accuracy for discovery that goes to the listeners who want it and actually lands.
 
+## Step 6: Discovery slider app
+
+Code: `app/streamlit_app.py`, data prep `scripts/build_demo_data.py`, re-ranking `src/recsys/rerank.py`
+
+A small Streamlit app lets you pick a listener, choose a re-ranker, and move a **Discovery** slider from 0 (plain ALS) to 100 (strongest re-ranking). The page updates live and shows:
+
+- the 10 recommended artists with their head / mid / tail group, listener count and original ALS rank
+- "new" for artists plain ALS would not have shown, and ✓ for artists the listener really played in the held-out 20%
+- the listener's own top artists, and a chart comparing their head / mid / tail mix with the list's mix
+
+![Discovery slider app](reports/figures/step6_app.png)
+
+*Niche listener (64% tail) with calibrated re-ranking at full discovery. This listener plays post-metal and sludge (Intronaut, The Pax Cecilia, Knut). ALS already suggests mid-sized artists from the same scene (Isis, Mastodon, Neurosis). The calibrated re-ranker swaps in six small tail artists that fit the same taste (Amenra, \*Shels, Khoma, Minsk, Steve Von Till, Battle of Mice) and matches the listener's mix almost exactly (60% tail vs 64%, KL 0.003). The cost shows too: ALS's one held-out hit drops out of the list.*
+
+**How it stays fast.** The app never loads the 358K × 95K matrices. `build_demo_data.py` runs once. It samples 100 evaluation users from each user group (mainstream, diverse, niche) and saves their 120-artist candidate pools, taste profiles, held-out hits and top artists in a 0.2 MB file. Re-ranking one user's pool takes about a millisecond, so every slider move re-ranks live with the same `calibrated_rerank` / `global_rerank` functions used in the evaluation.
+
+**Two methods to compare.**
+
+- **Calibrated** (recommended): λ goes from 0 to 0.99. Niche listeners get more tail, and mainstream listeners get almost none, which matches what they play.
+- **Global popularity penalty**: λ goes from 0 to 0.70, which stops before the relevance cliff found in step 4. It pushes the tail on everyone, so switching a mainstream listener to Global shows step 5's "backwards" result live.
+
+**Run it locally.** The Last.fm data can't be redistributed, so first build the processed data with the notebooks, then run:
+
+```bash
+python scripts/build_demo_data.py
+streamlit run app/streamlit_app.py
+```
+
 ## Repository structure
 
 ```
 longtail-music-recsys/
-├── data/                  # raw and processed data (gitignored)
+├── app/
+│   └── streamlit_app.py      # discovery-slider demo
+├── data/                     # raw and processed data (gitignored)
 ├── notebooks/
-│   ├── 01_eda.ipynb       # loading, cleaning, long-tail analysis
-│   ├── 02_baseline.ipynb  # train/test split, popularity and ALS baselines
-│   ├── 03_bias.ipynb      # popularity bias in ALS recommendations
-│   └── 04_debias.ipynb    # re-ranking and the lambda sweep
-├── reports/               # result tables (CSV) and figures/
+│   ├── 01_eda.ipynb          # loading, cleaning, long-tail analysis
+│   ├── 02_baseline.ipynb     # train/test split, popularity and ALS baselines
+│   ├── 03_bias.ipynb         # popularity bias in ALS recommendations
+│   ├── 04_debias.ipynb       # global and calibrated re-ranking, lambda sweeps
+│   └── 05_evaluation.ipynb   # final comparison, novelty, diversity, Pareto plot
+├── reports/                  # result tables (CSV) and figures/
 ├── scripts/
-│   └── download_data.py
-├── src/recsys/            # reusable code: data, models, metrics, re-ranking
-├── app/                   # discovery-slider app (planned)
+│   ├── download_data.py
+│   └── build_demo_data.py    # small data file for the app
+├── src/recsys/
+│   └── rerank.py             # candidate pool, global and calibrated re-rankers
 └── tests/
 ```
 
@@ -271,7 +301,12 @@ pip install -r requirements.txt
 python scripts/download_data.py
 ```
 
-Then run the notebooks in order, from `notebooks/01_eda.ipynb` to `notebooks/04_debias.ipynb`.
+Then run the notebooks in order, from `notebooks/01_eda.ipynb` to `notebooks/05_evaluation.ipynb`. To launch the app:
+
+```bash
+python scripts/build_demo_data.py
+streamlit run app/streamlit_app.py
+```
 
 ## License
 
