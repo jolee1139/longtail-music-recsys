@@ -1,0 +1,4 @@
+,mean listeners,median listeners
+profiles (train),7682.397009394786,2528.0
+held-out (test),7678.300350367181,2546.0
+ALS top-10,15893.88338,11752.0
