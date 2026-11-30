@@ -1,0 +1,7 @@
+,popularity,popularity,als,als
+,recall,ndcg,recall,ndcg
+user_group,,,,
+diverse,0.0345,0.0379,0.1547,0.1768
+mainstream,0.0595,0.0704,0.2121,0.2439
+niche,0.0103,0.0108,0.0867,0.0965
+overall,0.0347,0.0391,0.1528,0.1744
