@@ -13,10 +13,10 @@ This project measures that popularity bias and tests ways to reduce it. It also 
 | Step | What                                                                             | Status  |
 | ---- | -------------------------------------------------------------------------------- | ------- |
 | 1    | Data: load, clean, and explore Last.fm 360K                                      | Done    |
-| 2    | Collaborative filtering baseline (ALS / BPR on implicit feedback)                | Next    |
-| 3    | Show popularity bias in the baseline's recommendations                           | Planned |
-| 4    | Reduce bias with re-ranking and inverse propensity scoring (IPS)                 | Planned |
-| 5    | Evaluate accuracy (NDCG@k, Recall@k) vs. discovery (novelty, long-tail coverage) | Planned |
+| 2    | Collaborative filtering baseline (ALS on implicit feedback)                      | Done    |
+| 3    | Show popularity bias in the baseline's recommendations                           | Done    |
+| 4    | Reduce bias with popularity-penalty re-ranking                                   | Done    |
+| 5    | Evaluate accuracy (NDCG@k, Recall@k) vs. discovery (novelty, long-tail coverage) | Next    |
 | 6    | App with a "discovery slider" to trade relevance for discovery                   | Planned |
 
 ## Data
@@ -79,18 +79,96 @@ ALS is about 4.5× more accurate than recommending what's popular, but it inheri
 
 Step 3 measures this bias in detail, and step 4 tries to reduce it without giving up too much accuracy.
 
+## Popularity bias in ALS recommendations
+
+To measure bias, the 200,000 ALS recommendation slots (20,000 test users × 10) are compared with what the same users actually listen to: their training artists (their taste) and their held-out artists (what a perfect recommender would surface).
+
+![Share of head, mid and tail artists](reports/figures/step3_group_shares.png)
+
+| Metric                                    | Users' held-out listens | ALS top-10    |
+| ----------------------------------------- | ----------------------- | ------------- |
+| Head share (top 162 artists)              | 20%                     | **48%** |
+| Tail share                                | 19%                     | **0%**  |
+| Distinct artists reached                  | 30,311                  | 1,730         |
+| Share of slots taken by top 1% of artists | 47%                     | 96%           |
+| Gini of artist exposure (0 = equal)       | 0.912                   | 0.994         |
+| Median listeners per artist               | 2,546                   | 11,752        |
+
+- ALS fills **2.4× more slots with head artists** than users' own listening contains, and it never recommends a tail artist.
+- It reaches 17× fewer artists than the listens it is trying to predict. Real listening is already unequal (Gini 0.91), and ALS pushes it close to the maximum.
+- A typical recommended artist has **4.6× more listeners** than a typical artist in users' profiles.
+
+### Who is hurt most: the popularity gap by user group
+
+For each user, the popularity gap compares the mean popularity of their recommendations with the mean popularity of the artists they already listen to (ΔGAP, Abdollahpouri et al., 2021).
+
+![Popularity gap by user group](reports/figures/step3_calibration_gap.png)
+
+| User group | Profile popularity | Rec popularity | Gap             | Median user's lift | NDCG@10 |
+| ---------- | ------------------ | -------------- | --------------- | ------------------ | ------- |
+| Mainstream | 11.6k              | 18.7k          | +61%            | 1.6×              | 0.244   |
+| Diverse    | 7.7k               | 16.2k          | +109%           | 2.1×              | 0.177   |
+| Niche      | 3.2k               | 12.3k          | **+280%** | 3.9×              | 0.097   |
+
+ALS gives niche listeners somewhat less popular recommendations, but not nearly enough to match their taste. Their recommendations are 3.9× more mainstream for the median niche user, and head artists rise from 8% of their profile to 33% of their recommendations. The same users also get the lowest accuracy. **The model serves niche listeners worst on both accuracy and taste match**, which is what step 4 sets out to fix.
+
+## Reducing popularity bias with re-ranking
+
+ALS stays as the model. A second stage re-orders its output, so the same scores can serve anyone from "just the hits" to "show me something new" with one knob, λ.
+
+### Method
+
+1. **Candidates.** For each of the 20,000 test users, take ALS's top 100 artists.
+2. **Tail candidates.** In ALS's top 100, only 0.01% of slots were tail artists. A long-tail artist has few listeners, so its learned vector stays small and scores low for everyone. Re-ordering the top 100 alone could never reach the tail. So each user also gets their **20 best-scoring tail artists**, still chosen by ALS for that user, which makes 120 candidates. The best tail artist scores 0.12 for the median user, versus 0.32 for ALS's 100th pick.
+3. **Re-rank.** Every candidate gets the score
+
+   `final = (1 − λ) · relevance + λ · (1 − popularity)`
+
+   where relevance is the ALS score rescaled to 0–1 within the user's candidates, and popularity is log(listeners) rescaled to 0–1 over the catalog. The top 10 by `final` are recommended. At λ = 0 this reproduces ALS exactly (NDCG@10 0.1744).
+4. **Sweep** λ from 0 to 1 (finer steps between 0.5 and 0.75) and measure accuracy and discovery with the same held-out split as the baseline.
+
+![Relevance vs. discovery as λ grows, and accuracy by user group](reports/figures/step4_tradeoff.png)
+
+| λ            | NDCG@10         | Head / mid / tail share | Artists reached | Median listeners | NDCG mainstream | NDCG niche      |
+| ------------- | --------------- | ----------------------- | --------------- | ---------------- | --------------- | --------------- |
+| 0 (plain ALS) | 0.174           | 48 / 52 / 0%            | 1,730           | 11,752           | 0.244           | 0.097           |
+| 0.4           | **0.177** | 36 / 64 / 0%            | 2,157           | 8,687            | 0.243           | 0.102           |
+| 0.6           | 0.166           | 19 / 73 / 8%            | 5,351           | 4,837            | 0.218           | **0.105** |
+| 0.625         | 0.156           | 14 / 68 / **18%** | 5,949           | 3,523            | 0.197           | 0.104           |
+| 0.7           | 0.071           | 0 / 30 / 70%            | 6,384           | 239              | 0.055           | 0.077           |
+| 1.0           | 0.010           | 0 / 0 / 100%            | 3,368           | 224              | 0.003           | 0.022           |
+
+For reference, users' real listening is 20 / 61 / 19% head / mid / tail.
+
+### Findings
+
+- **Some popularity bias is pure waste.** Accuracy *rises* until λ = 0.4 (NDCG 0.1744 → 0.1766), while head share falls from 48% to 36%. ALS recommends famous artists that users weren't going to play, so a moderate penalty is better than none.
+- **λ = 0.625 matches real listening.** Its mix of 14 / 68 / 18% head / mid / tail is close to what users actually listen to (20 / 61 / 19%). It reaches 3.4× as many artists for an 11% drop in NDCG.
+- **Niche listeners gain, mainstream listeners pay.** Up to λ ≈ 0.6, niche users' NDCG *improves* (0.097 → 0.105) because they were being pushed hits they didn't want. Mainstream users' NDCG falls (0.244 → 0.218 at λ = 0.6) because they do want the hits.
+- **Past λ ≈ 0.65, accuracy collapses.** All 20 tail candidates have uniformly low relevance, so once the popularity penalty outweighs that gap they take over the list together. Coverage peaks at λ = 0.675 (6,527 artists) and then *falls*: a tail-only list reuses the same 3,711 tail artists.
+
+### Limitations and next steps
+
+- **One λ for everyone.** At λ = 0.6, niche users get *less* tail (5%) than the average user (8%), although they listen to the tail most. A calibrated re-ranker that targets each user's own head/mid/tail mix would fix this.
+- **The useful range of λ is narrow** (about 0.5–0.7), so λ alone is a poor slider. The app will map the slider to a target tail share (looked up from this sweep) or to a fixed number of tail slots.
+- **Offline accuracy favors popular artists.** Held-out listens come from each user's top-50 artists, which under-represent rare listens, so NDCG likely understates how good tail recommendations are. Only a live test (A/B or user study) can settle that.
+- Results: `reports/step4_lambda_sweep.csv`. Notebook: `notebooks/04_debias.ipynb`.
+
 ## Repository structure
 
 ```
 longtail-music-recsys/
-├── data/               # raw and processed data (gitignored)
+├── data/                  # raw and processed data (gitignored)
 ├── notebooks/
-│   └── 01_eda.ipynb    # loading, cleaning, long-tail analysis
-├── reports/figures/    # saved plots
+│   ├── 01_eda.ipynb       # loading, cleaning, long-tail analysis
+│   ├── 02_baseline.ipynb  # train/test split, popularity and ALS baselines
+│   ├── 03_bias.ipynb      # popularity bias in ALS recommendations
+│   └── 04_debias.ipynb    # re-ranking and the lambda sweep
+├── reports/               # result tables (CSV) and figures/
 ├── scripts/
 │   └── download_data.py
-├── src/recsys/         # reusable code: data, models, metrics, re-ranking
-├── app/                # discovery-slider app (planned)
+├── src/recsys/            # reusable code: data, models, metrics, re-ranking
+├── app/                   # discovery-slider app (planned)
 └── tests/
 ```
 
@@ -103,7 +181,7 @@ pip install -r requirements.txt
 python scripts/download_data.py
 ```
 
-Then open `notebooks/01_eda.ipynb`.
+Then run the notebooks in order, from `notebooks/01_eda.ipynb` to `notebooks/04_debias.ipynb`.
 
 ## License
 
