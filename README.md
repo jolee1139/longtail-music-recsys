@@ -10,14 +10,14 @@ This project measures that popularity bias and tests ways to reduce it. It also 
 
 ## Approach
 
-| Step | What                                                                             | Status  |
-| ---- | -------------------------------------------------------------------------------- | ------- |
-| 1    | Data: load, clean, and explore Last.fm 360K                                      | Done    |
-| 2    | Collaborative filtering baseline (ALS on implicit feedback)                      | Done    |
-| 3    | Show popularity bias in the baseline's recommendations                           | Done    |
-| 4    | Reduce bias with popularity-penalty re-ranking                                   | Done    |
-| 5    | Evaluate accuracy (NDCG@k, Recall@k) vs. discovery (novelty, long-tail coverage) | Done    |
-| 6    | App with a "discovery slider" to trade relevance for discovery                   | Done    |
+| Step | What                                                                             | Status |
+| ---- | -------------------------------------------------------------------------------- | ------ |
+| 1    | Data: load, clean, and explore Last.fm 360K                                      | Done   |
+| 2    | Collaborative filtering baseline (ALS on implicit feedback)                      | Done   |
+| 3    | Show popularity bias in the baseline's recommendations                           | Done   |
+| 4    | Reduce bias with popularity-penalty re-ranking                                   | Done   |
+| 5    | Evaluate accuracy (NDCG@k, Recall@k) vs. discovery (novelty, long-tail coverage) | Done   |
+| 6    | App with a "discovery slider" to trade relevance for discovery                   | Done   |
 
 ## Data
 
@@ -157,7 +157,7 @@ Calibrated re-ranking (Steck, 2018) instead matches each user's own head/mid/tai
 
 where the KL divergence (smoothed with α = 0.01) is 0 when the list's mix matches the user's profile.
 
-[Calibrated vs. global re-ranking: accuracy vs. calibration, and who gets the tail](reports/figures/step4_calibration.png)
+![Calibrated vs. global re-ranking: accuracy vs. calibration, and who gets the tail](reports/figures/step4_calibration.png)
 
 |                                  | Plain ALS     | Global λ = 0.6 | Calibrated λ = 0.5 | Calibrated λ = 0.99 |
 | -------------------------------- | ------------- | --------------- | ------------------- | -------------------- |
@@ -225,7 +225,7 @@ The global popularity penalty gets it backwards. Mainstream listeners receive 7 
 
 ### Pareto view
 
-**Relevance vs discovery: NDCG against novelty and against correct tail picks, as λ varies**
+![Relevance vs discovery: NDCG against novelty and against correct tail picks, as λ varies](reports/figures/step5_pareto.png)
 
 Each line sweeps one re-ranker's λ from 0 (plain ALS) upward. The two panels tell different stories:
 
