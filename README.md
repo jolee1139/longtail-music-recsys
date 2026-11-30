@@ -147,12 +147,41 @@ For reference, users' real listening is 20 / 61 / 19% head / mid / tail.
 - **Niche listeners gain, mainstream listeners pay.** Up to λ ≈ 0.6, niche users' NDCG *improves* (0.097 → 0.105) because they were being pushed hits they didn't want. Mainstream users' NDCG falls (0.244 → 0.218 at λ = 0.6) because they do want the hits.
 - **Past λ ≈ 0.65, accuracy collapses.** All 20 tail candidates have uniformly low relevance, so once the popularity penalty outweighs that gap they take over the list together. Coverage peaks at λ = 0.675 (6,527 artists) and then *falls*: a tail-only list reuses the same 3,711 tail artists.
 
+### Calibrated re-ranking: discovery for the users who want it
+
+One λ for everyone gives discovery to the wrong people. At λ = 0.6, mainstream listeners (3.6% tail in their profiles) get 12% tail recommendations, while niche listeners (44% tail) get only 5%.
+
+Calibrated re-ranking (Steck, 2018) instead matches each user's own head/mid/tail mix, measured from their training artists. The 10 slots are filled one at a time, and each pick maximizes
+
+`(1 − λ) · relevance − λ · KL(user's profile mix ‖ list's mix)`
+
+where the KL divergence (smoothed with α = 0.01) is 0 when the list's mix matches the user's profile.
+
+[Calibrated vs. global re-ranking: accuracy vs. calibration, and who gets the tail](reports/figures/step4_calibration.png)
+
+|                                  | Plain ALS     | Global λ = 0.6 | Calibrated λ = 0.5 | Calibrated λ = 0.99 |
+| -------------------------------- | ------------- | --------------- | ------------------- | -------------------- |
+| NDCG@10                          | 0.174         | 0.166           | 0.163               | 0.146                |
+| Miscalibration (KL, 0 = perfect) | 1.00          | 0.84            | 0.35                | **0.01**       |
+| Tail share, all users            | 0%            | 8%              | 5%                  | 19%                  |
+| Tail share, mainstream / niche   | 0 / 0%        | 12 / 5%         | 0 / 10%             | **8 / 42%**    |
+| NDCG, mainstream / niche         | 0.244 / 0.097 | 0.218 / 0.105   | 0.231 / 0.089       | 0.211 / 0.076        |
+| Artists reached                  | 1,730         | 5,351           | 2,485               | 3,235                |
+
+Profiles for reference: mainstream users' listening is 3.6% tail, niche users' is 44.4%.
+
+- **Discovery now goes to the right users.** At λ = 0.99, niche listeners get 42% tail (their profile: 44%), mainstream listeners 8%. Overall, lists are 19.5% tail, matching real listening (18.7%).
+- **No cliff.** As λ goes from 0 to 0.99, tail share rises steadily from 0% to 19.5% and NDCG declines gently from 0.174 to 0.146. Every setting does something, which makes calibrated λ a better base for the app's slider than the global λ.
+- **The cost lands on niche accuracy.** Niche NDCG falls to 0.076. Calibration asks ALS for more tail artists than it can predict well (for the median user, the best tail candidate scores 0.12 vs 0.93 for the top pick). Mainstream users keep more accuracy than under the global λ at a similar overall tail share (0.211 vs 0.197 at global λ = 0.625).
+- **It reaches fewer artists** (3,235 vs 5,949 for global λ = 0.625), because it keeps hits in the lists of users whose taste includes hits.
+
 ### Limitations and next steps
 
-- **One λ for everyone.** At λ = 0.6, niche users get *less* tail (5%) than the average user (8%), although they listen to the tail most. A calibrated re-ranker that targets each user's own head/mid/tail mix would fix this.
-- **The useful range of λ is narrow** (about 0.5–0.7), so λ alone is a poor slider. The app will map the slider to a target tail share (looked up from this sweep) or to a fixed number of tail slots.
+- **Tail quality is now the bottleneck.** Calibration decides *who* gets tail artists, but ALS learns little about artists with few listeners. A model that knows the tail better (content features such as tags or audio, or popularity-debiased training such as IPS-weighted ALS) would raise the accuracy of those picks.
 - **Offline accuracy favors popular artists.** Held-out listens come from each user's top-50 artists, which under-represent rare listens, so NDCG likely understates how good tail recommendations are. Only a live test (A/B or user study) can settle that.
-- Results: `reports/step4_lambda_sweep.csv`. Notebook: `notebooks/04_debias.ipynb`.
+- **Ten slots round the mix.** The smallest non-zero share is 10%, so mainstream users with a few tail artists in their profile get one tail slot (8% vs a 3.6% target).
+- **For the app:** the slider can control calibrated λ, and beyond that shift each user's target mix toward the tail ("more adventurous than my usual taste").
+- Results: `reports/step4_lambda_sweep.csv`, `reports/step4_calibrated_sweep.csv`. Notebook: `notebooks/04_debias.ipynb`.
 
 ## Repository structure
 
